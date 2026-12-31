@@ -38,7 +38,7 @@ input[type=number]{font:600 18px Barlow,system-ui,sans-serif;height:48px;width:1
 output{width:84px;text-align:right;font-variant-numeric:tabular-nums}
 ul{margin:0;padding-left:20px;display:grid;gap:8px}
 #files{display:grid;gap:14px;scroll-margin-top:12px}
-.file{display:grid;gap:10px}
+.file{display:grid;gap:10px}.file p:empty{display:none}
 #thumb{width:96px;height:96px;object-fit:contain;background:#000;border-radius:6px}
 #cover{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
 #big{flex:none;height:112px;font:700 96px/112px "Barlow Condensed",Impact,sans-serif;font-variant-numeric:tabular-nums}
@@ -83,8 +83,8 @@ ul{margin:0;padding-left:20px;display:grid;gap:8px}
 <div id="files">
 <h2>Your song and cover</h2>
 <p>Both files stay on this phone. Nothing is uploaded.</p>
-<div class="file"><label class="pick main" id="pick"><span id="pickt">Choose the MP3</span><input type="file" id="file" accept="audio/*,.mp3"></label><p id="songmsg">No song yet.</p></div>
-<div class="file"><label class="pick main" id="pick2"><span id="pickt2">Choose the cover picture</span><input type="file" id="art" accept="image/*"></label><p id="artmsg">No cover yet.</p><img id="thumb" alt="Your cover" hidden></div>
+<div class="file"><label class="pick main" id="pick"><span id="pickt">Choose the MP3</span><input type="file" id="file" accept="audio/*,.mp3"></label><p id="songmsg">No song yet.</p><p id="songsave"></p></div>
+<div class="file"><label class="pick main" id="pick2"><span id="pickt2">Choose the cover picture</span><input type="file" id="art" accept="image/*"></label><p id="artmsg">No cover yet.</p><p id="artsave"></p><img id="thumb" alt="Your cover" hidden></div>
 </div>
 </main>
 <div id="cover" hidden><div id="big"></div><img id="pic" alt="Cover picture"><div id="ctl" hidden><p id="cmsg"></p><button id="stop2">Stop</button></div></div>
@@ -124,8 +124,18 @@ const save=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(
 
 // Files are kept only in this browser, so a reload does not lose them.
 const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('midnight',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-const put=async(f,k)=>{try{(await db()).transaction('s','readwrite').objectStore('s').put(f,k)}catch{}};
-const get=async k=>{try{const d=await db();return await new Promise(ok=>{const r=d.transaction('s').objectStore('s').get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()})}catch{}};
+// Saves the file's bytes (a phone's own file reference can expire) and says when they are safely stored.
+const SAVED='Saved on this phone.';
+const put=async(f,k)=>{
+  text(k+'save','Saving… keep this page open.');
+  try{
+    const v={bytes:await f.arrayBuffer(),type:f.type}, d=await db();
+    await new Promise((ok,no)=>{const t=d.transaction('s','readwrite');t.objectStore('s').put(v,k);t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)});
+    navigator.storage?.persist?.().catch(()=>{});
+    text(k+'save',SAVED);
+  }catch{text(k+'save','This phone would not save it. It works for now, but don\'t close or reload this page.')}
+};
+const get=async k=>{try{const d=await db();return await new Promise(ok=>{const r=d.transaction('s').objectStore('s').get(k);r.onsuccess=()=>{const v=r.result;ok(v&&v.bytes?new Blob([v.bytes],{type:v.type}):v)};r.onerror=()=>ok()})}catch{}};
 
 let manual=load('manualAt'), found=null, at=manual||HIT, nudge=load('nudge')||0;
 let ctx, buf, src, srcAt=0, badSince=0, lastFix=0, armed=false, practice=0, peek=0, pic=false, lock, awake=true, vid;
@@ -245,8 +255,8 @@ addEventListener('pointerup',back);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&armed){back();wake();if(vid)vid.play().catch(()=>{})}});
 setInterval(()=>{sync();draw()},50);
 draw();
-get('art').then(f=>{if(f&&!pic)art(f)});
-get('song').then(f=>{if(f&&!buf)open(f)});
+get('art').then(async f=>{if(f&&!pic&&await art(f))text('artsave',SAVED)});
+get('song').then(async f=>{if(f&&!buf&&await open(f))text('songsave',SAVED)});
 }
 </script>
 </body>
